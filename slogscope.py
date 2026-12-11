@@ -13,13 +13,18 @@ into a health report in one command:
   * process lifecycles   — first/last event and volume per program
   * repeated messages    — the noisiest identical messages
 
-Input format: slog2info text export, one event per line:
+Input format: `slog2info -s` text export, one event per line. On QNX 8.0:
 
-  Dec 05 22:10:01.123  5  1234  5678  myprog  message text
+  Dec 11 22:08:07.302              slogscope_probe.4               health      0  4  message text
 
-  fields: date, time (ms), severity (0-7), pid, tid, program, message.
+  fields: date, time (ms), buffer-set.verbosity, buffer name, code,
+  severity (the `-s` column), message. Export with `slog2info -s` so the
+  severity column is present; without it slogscope falls back to the
+  buffer-set verbosity digit, which is NOT the event severity.
   Severity follows QNX: 0 SHUTDOWN, 1 CRITICAL, 2 ERROR, 3 WARNING,
   4 NOTICE, 5 INFO, 6 DEBUG1, 7 DEBUG2.
+
+A pid/tid variant (`... 5  1234  5678  myprog  message`) is also accepted.
 
 Pure Python 3 standard library — no dependencies, runs anywhere a QNX
 developer has a host (Linux/macOS/Windows). Targets QNX SDP 8.0 logs.
@@ -40,6 +45,17 @@ from datetime import datetime
 from pathlib import Path
 from string import Template
 
+# QNX 8.0 slog2info format (with -s severity column):
+#   Dec 11 22:08:07.302              slogscope_probe.4               health*     0  4  msg
+# The digit after the buffer-set name is its verbosity, NOT severity;
+# severity is the -s column after the event code.
+REAL_RE = re.compile(
+    r"^(?P<mon>[A-Z][a-z]{2}) (?P<day>\d{2}) (?P<time>\d{2}:\d{2}:\d{2}\.\d{3})"
+    r"\s+(?P<prog>[\w.\-]+)\.(?P<verb>\d)\s+(?P<buffer>\S+?)\*?\s+(?P<code>-?\d+)"
+    r"(?:\s{2}(?P<sev>\d))?\s{2}(?P<msg>.*)$"
+)
+# pid/tid variant:
+#   Dec 05 22:10:01.123  5  1234  5678  myprog  msg
 LINE_RE = re.compile(
     r"^(?P<mon>[A-Z][a-z]{2}) (?P<day>\d{2}) (?P<time>\d{2}:\d{2}:\d{2}\.\d{3})"
     r"\s+(?P<sev>\d+)\s+(?P<pid>\d+)\s+(?P<tid>\d+)\s+(?P<prog>\S+)\s+(?P<msg>.*)$"
@@ -110,7 +126,18 @@ class Analysis:
 
 
 def parse_line(line: str, year: int = 2026) -> Event | None:
-    m = LINE_RE.match(line.strip())
+    line = line.strip()
+    m = REAL_RE.match(line)
+    if m:
+        g = m.groupdict()
+        hh, mm, ss = g["time"].split(":")
+        sec, ms = ss.split(".")
+        ts = datetime(year, MONTHS[g["mon"]], int(g["day"]),
+                      int(hh), int(mm), int(sec), int(ms) * 1000)
+        sev = int(g["sev"]) if g["sev"] is not None else int(g["verb"])
+        return Event(ts=ts, sev=sev, pid=0, tid=0,
+                     prog=g["prog"], msg=g["msg"])
+    m = LINE_RE.match(line)
     if not m:
         return None
     g = m.groupdict()

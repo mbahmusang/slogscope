@@ -1,0 +1,21 @@
+# REAL CAPTURE — slog2info -s export from QNX 8.0 (SDP 8.0) running in QEMU x86_64,
+# slogscope-probe scenario, captured 2026-12-11 UTC. Not synthetic.
+Dec 11 22:09:28.395              slogscope_probe.4               health*     0  4  slogscope-probe starting on QNX 8.0 target
+Dec 11 22:09:28.400              slogscope_probe.4               health      0  5  heartbeat seq=1 ok
+Dec 11 22:09:28.905              slogscope_probe.4               health      0  5  heartbeat seq=2 ok
+Dec 11 22:09:29.408              slogscope_probe.4               health      0  5  heartbeat seq=3 ok
+Dec 11 22:09:29.911              slogscope_probe.4               health      0  5  heartbeat seq=4 ok
+Dec 11 22:09:30.413              slogscope_probe.4               health      0  5  heartbeat seq=5 ok
+Dec 11 22:09:30.916              slogscope_probe.4               health      0  3  sensor channel 3 drift above threshold
+Dec 11 22:09:30.917              slogscope_probe.4               health      0  2  i2c-master: NACK from device 0x48 (attempt 1)
+Dec 11 22:09:31.069              slogscope_probe.4               health      0  2  i2c-master: NACK from device 0x48 (attempt 2)
+Dec 11 22:09:31.220              slogscope_probe.4               health      0  2  i2c-master: NACK from device 0x48 (attempt 3)
+Dec 11 22:09:31.372              slogscope_probe.4               health      0  2  i2c-master: NACK from device 0x48 (attempt 4)
+Dec 11 22:09:31.524              slogscope_probe.4               health      0  2  i2c-master: NACK from device 0x48 (attempt 5)
+Dec 11 22:09:31.676              slogscope_probe.4               health      0  2  i2c-master: NACK from device 0x48 (attempt 6)
+Dec 11 22:09:31.828              slogscope_probe.4               health      0  1  watchdog: heartbeat lost, sensor-hub unresponsive
+Dec 11 22:09:37.834              slogscope_probe.4               health      0  4  sensor-hub restarted, heartbeat resumed
+Dec 11 22:09:37.835              slogscope_probe.4               health      0  5  heartbeat seq=6 ok
+Dec 11 22:09:38.337              slogscope_probe.4               health      0  5  heartbeat seq=7 ok
+Dec 11 22:09:38.841              slogscope_probe.4               health      0  5  heartbeat seq=8 ok
+Dec 11 22:09:39.346              slogscope_probe.4               health      0  4  slogscope-probe scenario complete

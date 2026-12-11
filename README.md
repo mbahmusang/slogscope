@@ -1,4 +1,4 @@
-# slogscope — QNX 8.0 slog2 health analyser (host tool)
+# slogscope — QNX 8.0 slog2 health analyser (host tool + native probe)
 
 QNX developers capture system logs from a target (or QEMU) with `slog2info`
 and then eyeball thousands of lines on the host. **slogscope** turns that
@@ -17,25 +17,33 @@ dump into a health report in one command — verdict first, evidence after:
 Outputs: terminal summary, a self-contained HTML report (no JS, no external
 assets — attach it to a bug report), and JSON for CI/tooling.
 
+It ships with **slogscope-probe**, a QNX-native C companion built with
+SDP 8.0 that emits a deterministic slog2 health scenario (heartbeats,
+warning, error burst, watchdog gap, recovery) from the target itself —
+so the whole loop, target → `slog2info -s` → host report, is demonstrable
+end to end in QEMU. `samples/qemu-capture.slog` is a real capture of
+exactly that loop.
+
 ## QNX connection
 
-slogscope is a **host-based developer tool for QNX SDP 8.0**: it analyses
-the `slog2` system log that every QNX 8.0 target produces. It understands
-the QNX severity model (`_SLOG2_SHUTDOWN` … `_SLOG2_DEBUG2`), the
-`slog2info` text export format, and QNX process naming (io-pkt, devb-*,
-watchdog, …). Category: **Developer Tooling & Host Tools**,
-QNX Global Hackathon 2026.
+slogscope is a **developer tool for QNX SDP 8.0**: the host analyser reads
+the `slog2` system log every QNX 8.0 target produces, and the probe runs
+natively on QNX 8.0 writing to `slogger2` through the slog2 API. It
+understands the QNX severity model (`_SLOG2_SHUTDOWN` … `_SLOG2_DEBUG2`)
+and the real `slog2info -s` export format. Category:
+**Developer Tooling & Host Tools**, QNX Global Hackathon 2026.
 
 - **QNX version targeted:** QNX SDP 8.0 (QNX Everywhere), slog2 subsystem
-- **Target:** host tool — runs on the developer's Linux/macOS/Windows host,
-  analysing logs captured from a QNX 8.0 target or QEMU image
-- **Toolchain:** Python 3.10+ standard library only — zero dependencies
+- **Targets:** host tool (Linux/macOS/Windows) + native probe
+  (x86_64 QEMU image included; aarch64le builds with the same source)
+- **Toolchain:** Python 3.10+ standard library only for the host tool;
+  `qcc` (SDP 8.0) + `mkifs` for the probe image
 
 ## Run it
 
 ```sh
-# on the QNX target (or QEMU), export the system log:
-slog2info > boot.slog
+# on the QNX target (or QEMU), export the system log WITH severities:
+slog2info -s > boot.slog
 
 # on the host:
 python3 slogscope.py boot.slog --html report.html --json report.json
@@ -45,57 +53,76 @@ Options: `--gap SECONDS` (heartbeat-gap threshold, default 5),
 `--burst N` / `--burst-window SECONDS` (error-burst detection,
 default 5 errors / 10 s).
 
-Try it on the bundled samples (see labelling note below):
+Try it on the real QEMU capture bundled in `samples/`:
 
 ```sh
-python3 slogscope.py samples/sample-error-storm.slog --html report.html
+python3 slogscope.py samples/qemu-capture.slog --html report.html
 ```
 
 ```
-slogscope — sample-error-storm.slog
+slogscope — qemu-capture.slog
 verdict: DEGRADED — error bursts or repeated errors
-events: 18  unparsed: 0  window: 11.0s
-severity: CRITICAL=1, ERROR=11, WARNING=1, INFO=5
-processes: 3  hotspots(sev<=3): i2c-master=10, sensor-hub=3
-gaps: 0
-error bursts: 1  worst 12 errors in 6.0s
-boot timeline: slog2info +0.00s, sensor-hub +0.30s, i2c-master +2.00s
+events: 19  unparsed: 0  window: 11.0s
+severity: CRITICAL=1, ERROR=6, WARNING=1, NOTICE=3, INFO=8
+processes: 1  hotspots(sev<=3): slogscope_probe=8
+gaps: 1  longest 6.0s after slogscope_probe
+error bursts: 1  worst 7 errors in 0.9s
+boot timeline: slogscope_probe +0.00s
 ```
+
+## Build & run the native probe in QEMU
+
+Requires QNX SDP 8.0 (free via QNX Everywhere) and QEMU:
+
+```sh
+source ~/qnx800/qnxsdp-env.sh
+cd probe
+qcc -Vgcc_ntox86_64 -O2 -Wall -o slogscope-probe slogscope-probe.c -lslog2
+mkifs qemu-x86_64.build ifs.bin
+qemu-system-x86_64 -m 512 -smp 2 --cpu max -kernel ifs.bin -nographic
+```
+
+The image boots QNX 8.0, starts `slogger2`, runs the probe scenario,
+then dumps `slog2info -s` to the serial console — that dump is the
+`samples/qemu-capture.slog` file (modulo timestamps).
 
 ## Input format
 
-One event per line, as exported by `slog2info`:
+One event per line, as exported by `slog2info -s` on QNX 8.0:
 
 ```
-Dec 05 22:10:01.123  5  1234  5678  myprog  message text
-└─ date ─┘ └─ time ─┘  │  └pid┘ └tid┘ └prog┘ └─ message ─┘
-                    severity 0–7 (QNX _SLOG2_SEV*)
+Dec 11 22:09:31.828              slogscope_probe.4               health      0  1  watchdog: heartbeat lost
+└─ date ─┘ └─ time ─┘            └─ buffer-set.verbosity ─┘    └buffer┘ └code┘ │ └─ message ─┘
+                                                                             severity 0–7 (_SLOG2_SEV*)
 ```
 
-Lines starting with `#` are treated as comments. Unparseable lines are
-counted and reported, never silently dropped.
+Note the trap this format sets: the digit after the buffer-set name is its
+*verbosity*, not the event severity — severity only appears with `-s`.
+slogscope parses the `-s` column; without it, it falls back to the
+verbosity digit (documented, and wrong for mixed-severity logs — export
+with `-s`). A pid/tid variant is also accepted. Lines starting with `#`
+are comments; unparseable lines are counted, never silently dropped.
 
 ## Sample data — honest labelling
 
-The three logs in `samples/` are **synthetic**: generated by
-`samples/make_samples.py` to imitate the slog2info format (normal boot,
-watchdog stall + recovery, I2C error storm). They are **not** captured
-from QNX hardware, and each file says so in its header. They exist so the
-tool can be demoed and tested anywhere; point slogscope at a real
-`slog2info` export from your QNX 8.0 target for real data.
+- `samples/qemu-capture.slog` — **real capture**: `slog2info -s` output
+  from QNX 8.0 running in QEMU x86_64, probe scenario, Dec 2026.
+- `samples/sample-*.slog` — **synthetic**: generated by
+  `samples/make_samples.py` in the same format (normal boot, watchdog
+  stall + recovery, I2C error storm), each labelled in its header.
+  They exist so the tool can be demoed and tested anywhere.
 
 ## Tests
 
 ```sh
-python3 test_slogscope.py   # 16 checks, no dependencies
+python3 test_slogscope.py   # 20 checks, no dependencies
 ```
 
 ## Roadmap
 
-- QNX-native companion probe (C, built with SDP 8.0) that emits structured
-  slog2 heartbeats from the target, so gaps are measured, not inferred
 - Binary slog2 buffer parsing (`.slog2` files) alongside text exports
 - Diff mode: compare two boots and flag new hotspots
+- aarch64le QEMU image (Raspberry Pi 5 class targets)
 
 ## License
 

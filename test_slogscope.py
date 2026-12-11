@@ -31,7 +31,7 @@ check("boot severity", a.sev_counts.get("CRITICAL") == 1
       and a.sev_counts.get("ERROR") == 1
       and a.sev_counts.get("WARNING") == 2)
 check("boot gap", len(a.gaps) == 1 and abs(a.gaps[0][0] - 5.5) < 0.01)
-check("boot hotspot", a.hotspots.most_common(1)[0] == ("io-net", 2))
+check("boot hotspot", a.hotspots.most_common(1)[0] == ("io_net", 2))
 check("boot timeline first", a.boot_timeline()[0][1] == "slog2info")
 
 # watchdog stall sample
@@ -46,7 +46,20 @@ check("storm burst", len(c.bursts) >= 1 and c.bursts[0][2] >= 9,
       str(c.bursts))
 check("storm verdict", verdict(c).startswith(("DEGRADED", "UNHEALTHY")),
       verdict(c))
-check("storm hotspot", c.hotspots.most_common(1)[0][0] == "i2c-master")
+check("storm hotspot", c.hotspots.most_common(1)[0][0] == "i2c_master")
+
+# real QNX 8.0 QEMU capture (slog2info -s)
+ev = parse_line("Dec 11 22:09:31.828              slogscope_probe.4"
+                "               health      0  1  watchdog: heartbeat lost")
+check("parse real slog2info -s", ev is not None and ev.sev == 1
+      and ev.prog == "slogscope_probe", str(ev))
+q = analyse(SAMPLES / "qemu-capture.slog")
+check("capture events", len(q.events) == 19 and q.unparsed == 0,
+      f"{len(q.events)} events, {q.unparsed} unparsed")
+check("capture severity", q.sev_counts.get("CRITICAL") == 1
+      and q.sev_counts.get("ERROR") == 6, str(q.sev_counts))
+check("capture gap+burst", len(q.gaps) == 1 and len(q.bursts) == 1,
+      f"gaps={q.gaps} bursts={q.bursts}")
 
 # reports render
 html = html_report(c)

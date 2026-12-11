@@ -1,0 +1,38 @@
+# QNX 8.0 x86_64 QEMU demo image for slogscope.
+# Boots under QEMU multiboot (-kernel ifs.bin), runs slogscope-probe
+# against slogger2, then dumps the real slog2info export to serial.
+# Bootstrap shape follows SDP mkqnximage qemu type definitions.
+[image=20m]
+[virtual=x86_64,multiboot] boot = {
+    startup-x86 -D8250..115200 -zz
+    PATH=/proc/boot
+    LD_LIBRARY_PATH=/proc/boot
+    [+keeplinked uid=0 gid=0 perms=0700] LDQNX=/proc/boot/ldqnx-64.so.2 procnto-smp-instr
+}
+
+[+script] .script = {
+    devc-ser8250 -e -u1 3f8,4 &
+    waitfor /dev/ser1 5
+    reopen /dev/ser1
+    display_msg "=== slogscope QNX 8.0 demo image ==="
+    slogger2 &
+    /proc/boot/slogscope-probe
+    display_msg "=== SLOG2INFO DUMP BEGIN ==="
+    slog2info -s
+    display_msg "=== SLOG2INFO DUMP END ==="
+    display_msg "=== DEMO DONE ==="
+}
+
+[type=link] /bin/sh = esh
+devc-ser8250
+slogger2
+slog2info
+esh
+pidin
+ldqnx-64.so.2
+libc.so.6
+libsecpol.so.1
+libgcc_s.so.1
+libslog2.so.1
+libslog2parse.so.1
+slogscope-probe=./slogscope-probe
